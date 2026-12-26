@@ -1,11 +1,11 @@
-import { CompactSign, importPKCS8 } from "jose";
+import { CompactSign, exportPKCS8, importPKCS8 } from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import leafKeyPem from "./fixtures/apple/leaf.key?raw";
 import leafPem from "./fixtures/apple/leaf.pem?raw";
 import intPem from "./fixtures/apple/int.pem?raw";
 import rootPem from "./fixtures/apple/root.pem?raw";
-import { appleTrust, appleEntitlement, verifySignedData, AppleVerificationError } from "../src/services/appleBilling";
-import { api, env, json, registerAndLogin, userIdFor } from "./helpers";
+import { appleTrust, appleEntitlement, fetchLatestStatus, verifySignedData, AppleVerificationError } from "../src/services/appleBilling";
+import { api, env, json, jsonResponse, mockFetch, registerAndLogin, userIdFor } from "./helpers";
 
 // Test chain generated with openssl (test/fixtures/apple): root -> intermediate (Apple WWDR marker
 // OID 1.2.840.113635.100.6.2.1) -> leaf (App Store marker OID 1.2.840.113635.100.6.11.1).
@@ -120,14 +120,53 @@ describe("app store billing", () => {
     expect((await json(await api("/user/me", { headers }))).plan).toBe("free");
   });
 
-  it("rejects Sandbox transactions in production", async () => {
+  it("accepts App Review's Sandbox purchases in production, but no other environment", async () => {
     const headers = await registerAndLogin();
-    const r = await api(
-      "/billing/apple/verify",
-      { method: "POST", json: { signed_transaction: await sign(transaction()) }, headers },
-      { APPLE_ENVIRONMENT: "Production" },
-    );
-    expect(r.status).toBe(400);
+    const buy = async (environment: string) =>
+      api(
+        "/billing/apple/verify",
+        { method: "POST", json: { signed_transaction: await sign(transaction({ environment })) }, headers },
+        { APPLE_ENVIRONMENT: "Production" },
+      );
+    expect((await buy("Xcode")).status).toBe(400);
+    const r = await buy("Sandbox");
+    expect(r.status).toBe(200);
+    expect((await json(r)).plan).toBe("premium");
+  });
+
+  it("asks the App Store host that matches the transaction", async () => {
+    const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+    const apiEnv = {
+      ...env,
+      APPLE_ENVIRONMENT: "Production",
+      APPLE_ISSUER_ID: "issuer",
+      APPLE_KEY_ID: "key",
+      APPLE_PRIVATE_KEY: await exportPKCS8(pair.privateKey),
+    };
+    const signedTransactionInfo = await sign(transaction());
+    const calls = mockFetch({
+      "https://api.storekit.itunes.apple.com/": () => jsonResponse({ errorCode: 4040010 }, 404),
+      "https://api.storekit-sandbox.itunes.apple.com/": () => jsonResponse({ data: [{ lastTransactions: [{ signedTransactionInfo }] }] }),
+    });
+    const hosts = () => calls.splice(0).map((r) => new URL(r.url).host.split(".")[1]);
+    expect((await fetchLatestStatus(apiEnv, "1000000001", "Sandbox"))?.tx.environment).toBe("Sandbox");
+    expect(hosts()).toEqual(["storekit-sandbox"]);
+    expect(await fetchLatestStatus(apiEnv, "1000000001", "Production")).toBeNull();
+    expect(hosts()).toEqual(["storekit"]);
+    // Unknown (the cron): production first, then the sandbox.
+    expect((await fetchLatestStatus(apiEnv, "1000000001"))?.tx.environment).toBe("Sandbox");
+    expect(hosts()).toEqual(["storekit", "storekit-sandbox"]);
+  });
+
+  it("lets a re-registered user keep the subscription of their deleted account", async () => {
+    const old = await registerAndLogin();
+    const tx = transaction({ appAccountToken: await userIdFor() });
+    expect((await verify(old, await sign(tx))).status).toBe(200);
+    expect((await api("/user/me", { method: "DELETE", headers: old })).status).toBe(204);
+    const again = await registerAndLogin();
+    const r = await verify(again, await sign(tx));
+    expect(r.status).toBe(200);
+    expect((await json(r)).plan).toBe("premium");
   });
 
   it("refuses another account's purchase", async () => {

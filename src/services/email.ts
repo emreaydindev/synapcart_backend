@@ -1,7 +1,7 @@
 /**
- * Transactional email through the Cloudflare Email Service `send_email` binding.
- * The sender domain (EMAIL_FROM, default noreply@synapcart.emreaydin.dev) must be
- * verified for Email Sending in the Cloudflare dashboard.
+ * Transactional email: Resend when RESEND_API_KEY is set, else the Cloudflare Email Service
+ * `send_email` binding (Workers Paid), else the email is only logged (dev/test).
+ * The EMAIL_FROM domain must be verified with whichever provider is used.
  */
 import type { Env } from "../env";
 import { settings } from "../config";

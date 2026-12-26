@@ -3,7 +3,7 @@ import type { Env } from "../env";
 import { settings } from "../config";
 import type { Product } from "./search";
 
-export const DEFAULT_MODEL = "gemini-2.5-flash-lite";
+export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const API = "https://generativelanguage.googleapis.com/v1beta/models";
 
 export const LANGUAGE_NAMES: Record<string, string> = {
@@ -35,7 +35,17 @@ export async function generate(env: Env, prompt: string, model = DEFAULT_MODEL, 
   } catch (e) {
     throw new GeminiError(`Gemini request failed: ${(e as Error).name}`);
   }
-  if (!res.ok) throw new GeminiError(`Gemini returned ${res.status}`);
+  if (!res.ok) {
+    // Google's error body says why (e.g. "models/x is not found", API disabled, key restricted).
+    let reason = "";
+    try {
+      const err = ((await res.json()) as any)?.error;
+      if (err) reason = `: ${err.status ?? ""} ${String(err.message ?? "").slice(0, 300)}`.trimEnd();
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new GeminiError(`Gemini returned ${res.status} (model=${model})${reason}`);
+  }
   let data: any;
   try {
     data = await res.json();

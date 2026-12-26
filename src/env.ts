@@ -17,6 +17,8 @@ export interface Env {
   PASSWORD_ITERATIONS?: string; // PBKDF2 count, 10000-100000 (default 100000)
   ACCESS_TOKEN_EXPIRE_MINUTES?: string;
   PREMIUM_ANALYST_MODEL?: string;
+  /** Price alerts / Apple statuses handled per cron run (default 15, which fits Workers Free). */
+  JOB_BATCH_SIZE?: string;
   PLAY_PACKAGE_NAME?: string;
   PLAY_SUBSCRIPTION_IDS?: string; // comma-separated
   APPLE_BUNDLE_ID?: string;

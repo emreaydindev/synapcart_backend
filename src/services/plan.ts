@@ -65,15 +65,26 @@ export async function usageToday(db: D1Database, userId: string): Promise<number
   return row?.messages ?? 0;
 }
 
-/** Counts one agent message for today (atomic upsert); returns the new total. */
-export async function recordMessage(db: D1Database, userId: string): Promise<number> {
+/**
+ * Takes one agent message from today's quota. The check and the increment are one statement, so
+ * parallel requests can't slip past the limit. Returns false when the quota is used up.
+ */
+export async function takeMessage(db: D1Database, userId: string, limit: number): Promise<boolean> {
   const row = await db
     .prepare(
       `INSERT INTO usage_daily (user_id, date, messages) VALUES (?, ?, 1)
-       ON CONFLICT (user_id, date) DO UPDATE SET messages = messages + 1
+       ON CONFLICT (user_id, date) DO UPDATE SET messages = messages + 1 WHERE messages < ?
        RETURNING messages`,
     )
-    .bind(userId, todayUtc())
+    .bind(userId, todayUtc(), limit)
     .first<{ messages: number }>();
-  return row?.messages ?? 0;
+  return row !== null;
+}
+
+/** Gives a message back when the assistant failed to answer it. */
+export async function refundMessage(db: D1Database, userId: string): Promise<void> {
+  await db
+    .prepare("UPDATE usage_daily SET messages = messages - 1 WHERE user_id = ? AND date = ? AND messages > 0")
+    .bind(userId, todayUtc())
+    .run();
 }

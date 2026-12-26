@@ -30,13 +30,18 @@ const httpLink = z
     if (!/^https?:\/\//.test(v)) fail(ctx, "Geçersiz ürün linki.");
   });
 
-/** The mobile app may send the price as a string; tolerate "1.299,00"-style values and "". */
+/** The mobile app may send the price as a string; tolerate "1.299,00", "1,299.00" and "". */
 export function parsePrice(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null;
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
   if (typeof v !== "string") return null;
   let s = v.replace(/\s/g, "");
-  s = s.includes(",") && s.includes(".") ? s.replace(/\./g, "").replace(",", ".") : s.replace(",", ".");
+  if (s.includes(",") && s.includes(".")) {
+    // Both separators: the last one is the decimal point.
+    s = s.lastIndexOf(",") > s.lastIndexOf(".") ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+  } else {
+    s = s.replace(",", ".");
+  }
   const n = Number(s);
   return s !== "" && Number.isFinite(n) ? n : null;
 }

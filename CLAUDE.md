@@ -33,7 +33,7 @@ Port **8001** is the local convention; the apps' debug builds and the web portal
 
 ## Layout
 
-- **`src/index.ts`** exports `fetch` (the Hono `app`) and `scheduled`, the daily Cron Trigger. The cron runs `runPriceCheck` and `refreshAppleSubscriptions`.
+- **`src/index.ts`** exports `fetch` (the Hono `app`) and `scheduled`, an hourly Cron Trigger (06:00–17:00 UTC). The 06:00 run calls `refreshAppleSubscriptions`; the others call `runPriceCheck`. Each run handles `JOB_BATCH_SIZE` rows (default 15), because Workers Free allows 50 subrequests per invocation; raise it on Workers Paid.
 - **`src/app.ts`** handles CORS (only `CORS_ORIGINS`; no credentials) and error mapping, mounts the routers under `/api/v1`, and serves `/api/v1/health`.
 - **`src/config.ts`**: `settings(env)` parses vars once per env object; its defaults are the production values. **`src/env.ts`** types the bindings.
 - **`src/context.ts`**
@@ -82,24 +82,25 @@ Port **8001** is the local convention; the apps' debug builds and the web portal
   - **Flow:** router (`isShoppingRelated`), then searcher (`extractSearchQuery` → `searchProducts`, top `maxProducts`), then analyst. When there are no products, the analyst is skipped. Otherwise the route ends in a localized refusal.
   - **SSE events:** `routing` → `searching` → `thinking` (+`products`) → `completed` (+`analysis`, `products`). A refusal ends with `out_of_scope` (+`analysis`) and a failure with `error` (+`analysis`). Only final events carry `analysis`, and the apps parse these field names.
   - **History:** the last 6 messages are loaded *before* the new question is saved.
+  - **Disconnects:** if the client leaves mid-stream, `waitUntil` lets the agent finish and save the answer.
   - **Saved data:** assistant messages store `products` as JSON. The session title comes from the first question.
   - **Tests:** they spy on `defaultDeps`.
 - **Quota** (`plan.ts`)
   - Free: 5 messages/day, 3 products, flash-lite, the 10 newest sessions. Premium: 100/day, 8 products, `PREMIUM_ANALYST_MODEL`, unlimited history.
   - Premium counts only while `plan_expires_at` is in the future (NULL = manual grant).
-  - The quota is checked first. Ownership, then the lock, are checked before `recordMessage`, so a 404 or a locked session costs nothing.
+  - Ownership, then the lock, are checked before `takeMessage`, so a 404 or a locked session costs nothing. `takeMessage` checks and counts in one SQL statement, so parallel requests can't exceed the limit, and `refundMessage` gives the message back when the agent fails.
   - These numbers are mirrored in `synapcart_web/lib/site.ts`, the Android strings and the iOS String Catalog.
 - **Billing**
   - `plan_source` is `google` or `apple`. An inactive subscription from one store never downgrades active premium from the other.
-  - `POST /billing/google/verify` uses `subscriptionsv2`. It returns 409 if `obfuscatedExternalAccountId` or the stored token belongs to another user. RTDN is `?token=PLAY_RTDN_TOKEN`.
+  - `POST /billing/google/verify` uses `subscriptionsv2`. It returns 409 if `obfuscatedExternalAccountId` or the stored token belongs to another existing user; a purchase bound to a deleted account can be claimed again. RTDN is `?token=PLAY_RTDN_TOKEN`.
   - `POST /billing/apple/verify {signed_transaction}` (StoreKit 2 `jwsRepresentation`):
     - `verifySignedData` checks the x5c chain to the pinned Apple Root CA G3 fingerprint, the Apple marker OIDs on the intermediate and leaf, cert validity at `signedDate`, and the ES256 signature (`node:crypto` X509Certificate plus `jose`).
-    - It then checks bundle, product and environment.
-    - `appAccountToken` must equal the user id, and an `originalTransactionId` owned by another user returns 409.
+    - It then checks bundle, product and environment. Production accepts Sandbox transactions too, because App Review buys in the sandbox with the production build. The side effect is that TestFlight testers get Premium on production for free.
+    - `appAccountToken` must be the user id or belong to a deleted account, and an `originalTransactionId` owned by another user returns 409.
   - `POST /billing/apple/notifications` handles App Store Server Notifications V2. Refunds and revokes downgrade the plan; renewals update the expiry. An unknown transaction is acknowledged with 200.
   - With `APPLE_ISSUER_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` set, verify prefers the App Store Server API's latest status, and the cron refreshes lapsed Apple subscriptions.
   - Tests swap `appleTrust.rootFingerprints` for the chain in `test/fixtures/apple`.
-- **Price alerts:** `PATCH /favorites/{id}` (premium) sets `target_price`, and `null` re-arms the alert. Device tokens are FCM tokens for both platforms (`platform` is `android` or `ios`). The cron re-searches by title, matches by link or by store+title, and notifies once per drop. Dead tokens are deleted.
+- **Price alerts:** `PATCH /favorites/{id}` (premium) sets `target_price`, and `null` re-arms the alert. Device tokens are FCM tokens for both platforms (`platform` is `android` or `ios`). The cron checks each alert about once a day (`last_checked_at` older than 20 h), re-searches by title, matches by link or by store+title, and notifies once per drop. Dead tokens are deleted.
 - **Favorites:** `(user_id, link)` is unique, and POST is idempotent (an existing favorite returns 200). `price` may be a string such as `"1.299,50"`. `DELETE /favorites/by-link?link=` is supported. Responses use `added_at`.
 
 ## Conventions

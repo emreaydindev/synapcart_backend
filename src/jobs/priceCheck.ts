@@ -1,5 +1,5 @@
 /**
- * Daily price check for premium users' price alerts (Cron Trigger).
+ * Price check for premium users' price alerts (hourly Cron Trigger; each alert once a day).
  *
  * For every favorite with a `target_price` whose owner is premium, search the
  * product again (SerpAPI, exact title), find the same offer by link (or by
@@ -9,15 +9,16 @@
  */
 import type { Env } from "../env";
 import type { DeviceTokenRow, FavoriteRow, UserRow } from "../db";
+import { settings } from "../config";
 import { nowIso } from "../lib/time";
-import { PLAN_PREMIUM, isPremium } from "../services/plan";
+import { PLAN_PREMIUM } from "../services/plan";
 import * as push from "../services/push";
 import * as apple from "../services/appleBilling";
 import { SearchError, searchProducts, type Product } from "../services/search";
 
 const SEARCH_LIMIT = 20;
-/** Upper bound per run, to stay inside one invocation's subrequest budget. */
-const MAX_FAVORITES_PER_RUN = 200;
+/** An alert is due again after this long; a bit under a day so it doesn't drift past a run. */
+const RECHECK_AFTER_MS = 20 * 3_600_000;
 
 const ALERT_TEXT: Record<string, [string, string]> = {
   tr: ["Fiyat düştü!", "{title} şimdi {price} ({source}). Hedefin: {target}."],
@@ -72,7 +73,7 @@ async function notify(env: Env, user: UserRow, favorite: FavoriteRow, price: num
   return sent;
 }
 
-type Row = FavoriteRow & { u_language: string; u_currency: string; u_plan: string; u_plan_expires_at: string | null };
+type Row = FavoriteRow & { u_language: string; u_currency: string };
 
 export async function runPriceCheck(env: Env) {
   const stats = { checked: 0, matched: 0, notified: 0, errors: 0 };
@@ -80,18 +81,18 @@ export async function runPriceCheck(env: Env) {
   if (!pushOn) console.warn("FCM is not configured; prices are checked but no alerts are sent");
 
   const { results } = await env.DB.prepare(
-    `SELECT f.*, u.language AS u_language, u.currency AS u_currency, u.plan AS u_plan, u.plan_expires_at AS u_plan_expires_at
+    `SELECT f.*, u.language AS u_language, u.currency AS u_currency
      FROM favorites f JOIN users u ON u.id = f.user_id
      WHERE f.target_price IS NOT NULL AND u.plan = ?
+       AND (u.plan_expires_at IS NULL OR u.plan_expires_at > ?)
+       AND (f.last_checked_at IS NULL OR f.last_checked_at < ?)
      ORDER BY f.last_checked_at IS NOT NULL, f.last_checked_at
      LIMIT ?`,
   )
-    .bind(PLAN_PREMIUM, MAX_FAVORITES_PER_RUN)
+    .bind(PLAN_PREMIUM, nowIso(), new Date(Date.now() - RECHECK_AFTER_MS).toISOString(), settings(env).jobBatchSize)
     .all<Row>();
 
   for (const row of results) {
-    const owner = { plan: row.u_plan, plan_expires_at: row.u_plan_expires_at } as UserRow;
-    if (!isPremium(owner)) continue; // expired
     stats.checked++;
     let found: Product[];
     try {
@@ -100,6 +101,8 @@ export async function runPriceCheck(env: Env) {
       if (!(e instanceof SearchError)) throw e;
       stats.errors++;
       console.warn(`Price search failed (favorite=${row.id})`);
+      // Counts as checked, so a title that always fails can't block the queue.
+      await env.DB.prepare("UPDATE favorites SET last_checked_at = ? WHERE id = ?").bind(nowIso(), row.id).run();
       continue;
     }
     const offer = matchOffer(row, found);
@@ -130,9 +133,9 @@ export async function refreshAppleSubscriptions(env: Env) {
   const since = new Date(Date.now() - 3 * 86_400_000).toISOString();
   const { results } = await env.DB.prepare(
     `SELECT * FROM users WHERE plan_source = 'apple' AND apple_original_transaction_id IS NOT NULL
-     AND plan_expires_at IS NOT NULL AND plan_expires_at BETWEEN ? AND ? LIMIT 100`,
+     AND plan_expires_at IS NOT NULL AND plan_expires_at BETWEEN ? AND ? LIMIT ?`,
   )
-    .bind(since, nowIso())
+    .bind(since, nowIso(), settings(env).jobBatchSize)
     .all<UserRow>();
   let refreshed = 0;
   for (const user of results) {

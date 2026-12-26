@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../context";
 import { rateLimit, requireUser } from "../context";
 import { settings } from "../config";
+import { getUserById } from "../db";
 import { ApiError } from "../lib/errors";
 import { b64Decode, safeEqual } from "../lib/crypto";
 import { parseJson, schemas } from "../lib/validation";
@@ -12,6 +13,17 @@ import { profileResponse } from "../services/profile";
 const billing = new Hono<AppEnv>();
 
 const OTHER_ACCOUNT = "Bu abonelik başka bir hesaba ait.";
+
+/**
+ * The store binds a purchase to the account id that bought it. If that account was deleted, the
+ * still-running subscription may move to the caller; otherwise someone who deletes their account
+ * and registers again could never use what they pay for.
+ */
+async function boundToOtherAccount(db: D1Database, accountId: string | null | undefined, userId: string): Promise<boolean> {
+  const id = accountId?.toLowerCase();
+  if (!id || id === userId.toLowerCase()) return false;
+  return (await getUserById(db, id)) !== null;
+}
 
 // --- Google Play ---
 
@@ -32,7 +44,7 @@ billing.post("/google/verify", requireUser, rateLimit("BILLING_LIMITER", "verify
   }
   // The app passes the user id as obfuscatedAccountId; refuse someone else's purchase.
   const accountId = sub.externalAccountIdentifiers?.obfuscatedExternalAccountId;
-  if (accountId && accountId !== user.id) throw new ApiError(409, OTHER_ACCOUNT);
+  if (await boundToOtherAccount(c.env.DB, accountId, user.id)) throw new ApiError(409, OTHER_ACCOUNT);
   const owner = await play.findUserForToken(c.env, body.purchase_token);
   if (owner && owner.id !== user.id) throw new ApiError(409, OTHER_ACCOUNT);
 
@@ -111,9 +123,7 @@ billing.post("/apple/verify", requireUser, rateLimit("BILLING_LIMITER", "verify"
     throw e;
   }
   // The app sets appAccountToken to the user id; refuse someone else's purchase.
-  if (tx.appAccountToken && tx.appAccountToken.toLowerCase() !== user.id.toLowerCase()) {
-    throw new ApiError(409, OTHER_ACCOUNT);
-  }
+  if (await boundToOtherAccount(c.env.DB, tx.appAccountToken, user.id)) throw new ApiError(409, OTHER_ACCOUNT);
   const owner = await c.env.DB.prepare("SELECT id FROM users WHERE apple_original_transaction_id = ?")
     .bind(tx.originalTransactionId)
     .first<{ id: string }>();
@@ -123,7 +133,7 @@ billing.post("/apple/verify", requireUser, rateLimit("BILLING_LIMITER", "verify"
   let latest: { tx: apple.AppleTransaction; renewal: apple.AppleRenewalInfo | null } = { tx, renewal: null };
   if (apple.serverApiConfigured(c.env)) {
     try {
-      latest = (await apple.fetchLatestStatus(c.env, tx.originalTransactionId)) ?? latest;
+      latest = (await apple.fetchLatestStatus(c.env, tx.originalTransactionId, tx.environment)) ?? latest;
     } catch (e) {
       console.warn("App Store Server API status lookup failed; using the signed transaction", (e as Error).message);
     }

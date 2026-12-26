@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../context";
-import { requireUser } from "../context";
+import { rateLimit, requireUser } from "../context";
 import { deleteUser, updateUser, type UserRow } from "../db";
 import { settings } from "../config";
 import { ApiError } from "../lib/errors";
@@ -45,7 +45,7 @@ user.delete("/me/device-token", async (c) => {
   return c.body(null, 204);
 });
 
-user.post("/me/password", async (c) => {
+user.post("/me/password", rateLimit("AUTH_LIMITER", "password"), async (c) => {
   const body = await parseJson(c, schemas.changePassword);
   const me = c.var.user;
   if (!(await verifyPassword(body.current_password, me.hashed_password))) {
@@ -64,7 +64,7 @@ user.post("/me/password", async (c) => {
  * body is verified when present. An active store subscription is not cancelled
  * by this; the apps tell the user to cancel it in the store.
  */
-user.delete("/me", async (c) => {
+user.delete("/me", rateLimit("AUTH_LIMITER", "delete"), async (c) => {
   const body = await parseJson(c, schemas.deleteAccount, true);
   const me = c.var.user;
   if (body.password != null && !(await verifyPassword(body.password, me.hashed_password))) {

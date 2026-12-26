@@ -22,7 +22,8 @@
   "observability": { "enabled": true },
   "workers_dev": false,
   "routes": [{ "pattern": "api.synapcart.emreaydin.dev", "custom_domain": true }],
-  "triggers": { "crons": ["0 6 * * *"] }, // 06:00 UTC = 09:00 Türkiye
+  // Hourly 06:00-17:00 UTC = 09:00-20:00 Türkiye: Apple statuses at 06, price alerts after that.
+  "triggers": { "crons": ["0 6-17 * * *"] },
 
   "vars": {
     "ENV": "prod",
@@ -30,7 +31,7 @@
     "APP_FRONTEND_URL": "https://synapcart.emreaydin.dev",
     "EMAIL_FROM": "noreply@synapcart.emreaydin.dev",
     "PASSWORD_ITERATIONS": "25000",
-    "PREMIUM_ANALYST_MODEL": "gemini-2.5-flash",
+    "PREMIUM_ANALYST_MODEL": "gemini-3.6-flash",
     "PLAY_PACKAGE_NAME": "com.neilb.synapcart",
     "PLAY_SUBSCRIPTION_IDS": "synapcart_premium",
     // OWNER: must match App Store Connect (bundle id, numeric Apple ID, subscription product ids).
@@ -60,28 +61,28 @@
     "staging": {
       "name": "synapcart-api-staging",
       "routes": [{ "pattern": "staging-api.synapcart.emreaydin.dev", "custom_domain": true }],
-      "triggers": { "crons": ["0 6 * * *"] },
+      "triggers": { "crons": ["0 6-17 * * *"] },
       "vars": {
         "ENV": "staging",
         "CORS_ORIGINS": "https://staging.synapcart.emreaydin.dev,http://localhost:3000",
         "APP_FRONTEND_URL": "https://staging.synapcart.emreaydin.dev",
         "EMAIL_FROM": "noreply@synapcart.emreaydin.dev",
         "PASSWORD_ITERATIONS": "25000",
-        "PREMIUM_ANALYST_MODEL": "gemini-2.5-flash",
+        "PREMIUM_ANALYST_MODEL": "gemini-3.6-flash",
         "PLAY_PACKAGE_NAME": "com.neilb.synapcart",
         "PLAY_SUBSCRIPTION_IDS": "synapcart_premium",
         "APPLE_BUNDLE_ID": "com.neilb.synapcart",
         "APPLE_APP_ID": "",
         "APPLE_PRODUCT_IDS": "synapcart_premium_monthly,synapcart_premium_yearly",
         // Xcode StoreKit testing, TestFlight and sandbox testers all produce Sandbox transactions.
-        "APPLE_ENVIRONMENT": "Sandbox"
+        "APPLE_ENVIRONMENT": "Sandbox",
+        "FIREBASE_PROJECT_ID": "synapcart"
       },
       "d1_databases": [
         {
           "binding": "DB",
           "database_name": "synapcart-staging",
-          // OWNER: `wrangler d1 create synapcart-staging`, then paste the id here.
-          "database_id": "00000000-0000-0000-0000-000000000001",
+          "database_id": "eec2a415-e81f-43b1-93cc-bdf36247599f",
           "migrations_dir": "migrations"
         }
       ],

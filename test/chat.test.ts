@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_MODEL } from "../src/services/gemini";
 import { api, fakeAI, json, parseSse, registerAndLogin, setPremium } from "./helpers";
 
@@ -64,6 +64,20 @@ describe("chat", () => {
     expect(events.at(-1).analysis).toBeTruthy();
   });
 
+  it("finishes and saves the answer when the client disconnects", async () => {
+    fakeAI();
+    const headers = await registerAndLogin();
+    const sid = await newSession(headers);
+    const r = await stream(headers, sid, "phone");
+    const reader = r.body!.getReader();
+    await reader.read(); // "routing"
+    await reader.cancel();
+    await vi.waitFor(async () => {
+      const msgs = await json(await api(`/chat/agent/${sid}/messages`, { headers }));
+      expect(msgs.at(-1).content).toBe("Best pick: Phone A");
+    });
+  });
+
   it("skips the analyst when nothing was found", async () => {
     const fake = fakeAI();
     fake.products = [];
@@ -125,6 +139,25 @@ describe("plans and quota", () => {
     expect(body).toMatchObject({ plan: "free", usage_today: 5, daily_limit: 5, plan_expires_at: null });
   });
 
+  it("holds the limit when messages arrive in parallel", async () => {
+    fakeAI();
+    const headers = await registerAndLogin();
+    const sid = await newSession(headers);
+    const statuses = (await Promise.all(Array.from({ length: 8 }, () => ask(headers, sid)))).map((r) => r.status);
+    expect(statuses.filter((s) => s === 200)).toHaveLength(5);
+    expect(statuses.filter((s) => s === 402)).toHaveLength(3);
+  });
+
+  it("gives the message back when the assistant fails", async () => {
+    const fake = fakeAI();
+    fake.failSearch = true;
+    const headers = await registerAndLogin();
+    const sid = await newSession(headers);
+    expect((await ask(headers, sid)).status).toBe(502);
+    await (await stream(headers, sid, "phone")).text();
+    expect((await json(await api("/user/me", { headers }))).usage_today).toBe(0);
+  });
+
   it("doesn't spend quota on someone else's session", async () => {
     fakeAI();
     const alice = await registerAndLogin("alice@example.com");
@@ -150,7 +183,7 @@ describe("plans and quota", () => {
 
     await setPremium("user@example.com", new Date(Date.now() + 30 * 86_400_000).toISOString());
     expect((await json(await ask(headers, sid))).products).toHaveLength(8);
-    expect((fake.calls.at(-1)![2] as any).model).toBe("gemini-2.5-flash");
+    expect((fake.calls.at(-1)![2] as any).model).toBe("gemini-3.6-flash");
     const me = await json(await api("/user/me", { headers }));
     expect(me.plan).toBe("premium");
     expect(me.daily_limit).toBe(100);

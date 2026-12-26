@@ -15,7 +15,7 @@ import {
   saveMessage,
 } from "../services/chat";
 import { GeminiError, compareProducts } from "../services/gemini";
-import { getLimits, recordMessage, usageToday, type PlanLimits } from "../services/plan";
+import { getLimits, refundMessage, takeMessage, type PlanLimits } from "../services/plan";
 
 const chat = new Hono<AppEnv>();
 chat.use("*", requireUser);
@@ -39,13 +39,12 @@ async function requireUnlocked(c: Ctx, session: SessionRow, limits: PlanLimits) 
 }
 
 /**
- * Shared by both agent routes: quota check, ownership, history lock, then count
- * and save the question. A 404 or locked session costs no quota.
+ * Shared by both agent routes: ownership, history lock, then take one message from the
+ * quota and save the question. A 404 or locked session costs no quota.
  */
 async function startAgentTurn(c: Ctx, message: string): Promise<{ id: number; input: AgentInput }> {
   const user: UserRow = c.var.user;
   const limits = getLimits(c.env, user);
-  if ((await usageToday(c.env.DB, user.id)) >= limits.dailyMessages) throw quotaExceeded(limits.dailyMessages);
   const id = sessionId(c);
   const session = await requireSession(c, id);
   await requireUnlocked(c, session, limits);
@@ -59,7 +58,7 @@ async function startAgentTurn(c: Ctx, message: string): Promise<{ id: number; in
     maxProducts: limits.maxProducts,
     analystModel: limits.analystModel,
   };
-  await recordMessage(c.env.DB, user.id);
+  if (!(await takeMessage(c.env.DB, user.id, limits.dailyMessages))) throw quotaExceeded(limits.dailyMessages);
   await saveMessage(c.env.DB, id, "user", message);
   return { id, input };
 }
@@ -75,7 +74,7 @@ chat.get("/sessions", async (c) => {
   return c.json(results.map((s, i) => sessionResponse(s, max !== null && i >= max)));
 });
 
-chat.post("/sessions", async (c) => {
+chat.post("/sessions", rateLimit("AGENT_LIMITER", "sessions"), async (c) => {
   const row = await c.env.DB.prepare("INSERT INTO chat_sessions (user_id, title, created_at) VALUES (?, ?, ?) RETURNING *")
     .bind(c.var.user.id, DEFAULT_SESSION_TITLE, nowIso())
     .first<SessionRow>();
@@ -116,6 +115,7 @@ chat.post("/agent/:id", rateLimit("AGENT_LIMITER", "agent"), async (c) => {
     result = await runAgent(c.env, input, defaultDeps);
   } catch (e) {
     console.error(`Agent run failed (session=${id})`, (e as Error).message);
+    await refundMessage(c.env.DB, c.var.user.id);
     throw new ApiError(502, localized(ERROR_MESSAGES, c.var.user.language));
   }
   const analysis = result.analysis ?? "";
@@ -129,29 +129,39 @@ const sse = (event: object) => `data: ${JSON.stringify(event)}\n\n`;
 chat.post("/agent/:id/stream", rateLimit("AGENT_LIMITER", "agent"), async (c) => {
   const body = await parseJson(c, schemas.chat);
   const { id, input } = await startAgentTurn(c, body.message);
-  const language = c.var.user.language;
-  const db = c.env.DB;
-  const env = c.env;
+  const { id: userId, language } = c.var.user;
+  const { env } = c;
   const encoder = new TextEncoder();
+  let connected = true;
+  let answer: Promise<void> = Promise.resolve();
 
   const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      let final: AgentEvent | null = null;
-      try {
-        for await (const event of streamAgent(env, input, defaultDeps)) {
-          if (event.status === "completed" || event.status === "out_of_scope") final = event;
-          controller.enqueue(encoder.encode(sse(event)));
+    start(controller) {
+      const send = (event: object) => {
+        if (connected) controller.enqueue(encoder.encode(sse(event)));
+      };
+      answer = (async () => {
+        try {
+          let final: AgentEvent | null = null;
+          for await (const event of streamAgent(env, input, defaultDeps)) {
+            if (event.status === "completed" || event.status === "out_of_scope") final = event;
+            send(event);
+          }
+          if (final?.analysis) await saveMessage(env.DB, id, "assistant", final.analysis, final.products);
+        } catch (e) {
+          console.error(`Agent stream failed (session=${id})`, (e as Error).message);
+          await refundMessage(env.DB, userId);
+          send({ status: "error", analysis: localized(ERROR_MESSAGES, language) });
         }
-      } catch (e) {
-        console.error(`Agent stream failed (session=${id})`, (e as Error).message);
-        controller.enqueue(encoder.encode(sse({ status: "error", analysis: localized(ERROR_MESSAGES, language) })));
-        controller.close();
-        return;
-      }
-      if (final?.analysis) await saveMessage(db, id, "assistant", final.analysis, final.products);
-      controller.close();
+        if (connected) controller.close();
+      })();
+    },
+    cancel() {
+      connected = false;
     },
   });
+  // If the user leaves mid-answer, finish and save it so it is in the history when they return.
+  c.executionCtx.waitUntil(answer);
   return new Response(stream, {
     headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" },
   });

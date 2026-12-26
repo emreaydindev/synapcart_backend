@@ -137,8 +137,10 @@ export function checkTransaction(env: Env, tx: AppleTransaction): void {
   const s = settings(env);
   if (tx.bundleId !== s.appleBundleId) throw new InvalidPurchase("bundle");
   if (!s.appleProductIds.includes(tx.productId)) throw new InvalidPurchase("product");
-  // Production accepts only Production; staging/dev (Sandbox) also accepts Xcode and TestFlight sandbox data.
-  if (s.appleEnvironment === "Production" && tx.environment && tx.environment !== "Production") {
+  // Production must also accept Sandbox: App Review buys in the sandbox with the production build,
+  // so refusing it gets the app rejected. The cost: TestFlight testers (whose purchases are free)
+  // get Premium on production too. Sandbox data is still signed by Apple and bound to this bundle id.
+  if (s.appleEnvironment === "Production" && tx.environment && !["Production", "Sandbox"].includes(tx.environment)) {
     throw new InvalidPurchase("environment");
   }
 }
@@ -201,23 +203,28 @@ async function serverApiToken(env: Env): Promise<string> {
 
 /**
  * Latest signed transaction + renewal info for a subscription
- * (GET /inApps/v1/subscriptions/{originalTransactionId}).
+ * (GET /inApps/v1/subscriptions/{originalTransactionId}). Pass the transaction's `environment`
+ * when it is known; otherwise production is asked first and then the sandbox.
  */
 export async function fetchLatestStatus(
   env: Env,
   originalTransactionId: string,
+  environment?: string,
 ): Promise<{ tx: AppleTransaction; renewal: AppleRenewalInfo | null } | null> {
   const token = await serverApiToken(env);
-  const host = API_HOST[settings(env).appleEnvironment];
-  let res: Response;
-  try {
-    res = await fetch(`${host}/inApps/v1/subscriptions/${encodeURIComponent(originalTransactionId)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch (e) {
-    throw new BillingError(`App Store Server API request failed: ${(e as Error).name}`);
-  }
+  const get = async (host: string) => {
+    try {
+      return await fetch(`${host}/inApps/v1/subscriptions/${encodeURIComponent(originalTransactionId)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (e) {
+      throw new BillingError(`App Store Server API request failed: ${(e as Error).name}`);
+    }
+  };
+  const sandboxOnly = environment === "Sandbox" || settings(env).appleEnvironment === "Sandbox";
+  let res = await get(sandboxOnly ? API_HOST.Sandbox : API_HOST.Production);
+  if (res.status === 404 && !sandboxOnly && !environment) res = await get(API_HOST.Sandbox);
   if (res.status === 404) return null;
   if (!res.ok) throw new BillingError(`App Store Server API returned ${res.status}`);
   const body = (await res.json()) as {

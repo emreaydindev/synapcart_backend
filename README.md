@@ -19,7 +19,7 @@ SynapCart'ın çekirdek API'si. **Cloudflare Workers** üzerinde çalışan bir 
 
 - **Runtime:** Cloudflare Workers (`nodejs_compat`), Hono
 - **Veritabanı:** Cloudflare D1 (SQLite). Migrasyonlar `migrations/` altında, `wrangler d1 migrations` ile uygulanır.
-- **AI:** Gemini REST API (`gemini-2.5-flash-lite`; Premium analizde `PREMIUM_ANALYST_MODEL`)
+- **AI:** Gemini REST API (`gemini-3.5-flash-lite`; Premium analizde `PREMIUM_ANALYST_MODEL`)
 - **Arama:** SerpAPI `google_shopping` (30 dakika Workers Cache API önbelleği)
 - **E-posta:** Resend HTTP API (ücretsiz katman: ayda 3.000, günde 100 e-posta). Workers Paid planında isteğe bağlı olarak Cloudflare Email Service (`send_email` binding).
 - **Push:** FCM HTTP v1 (Android ve iOS)
@@ -35,7 +35,7 @@ npm install
 cp .dev.vars.example .dev.vars      # SECRET_KEY, GEMINI_API_KEY, SERP_API_KEY
 npm run db:migrate:local
 npm run dev -- --port 8001          # http://localhost:8001/api/v1/health
-npm test                            # 60 test; dış servisler taklit edilir
+npm test                            # 71 test; dış servisler taklit edilir
 npm run typecheck
 ```
 

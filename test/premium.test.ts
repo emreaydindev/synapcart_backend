@@ -1,6 +1,7 @@
 import { jwtVerify } from "jose";
 import { describe, expect, it } from "vitest";
 import { runPriceCheck } from "../src/jobs/priceCheck";
+import { parsePrice } from "../src/lib/validation";
 import { SCOPE_FCM } from "../src/services/google";
 import * as push from "../src/services/push";
 import { entitlement } from "../src/services/playBilling";
@@ -42,6 +43,12 @@ describe("favorites", () => {
     expect((await api(`/favorites/by-link${q}`, { method: "DELETE", headers })).status).toBe(404);
   });
 
+  it("reads prices with either thousands separator", () => {
+    expect(["1.299,50", "1,299.50", "1.234.567,8", "1299,5", "12.5", "", "abc"].map(parsePrice)).toEqual([
+      1299.5, 1299.5, 1234567.8, 1299.5, 12.5, null, null,
+    ]);
+  });
+
   it("cannot delete someone else's favorite", async () => {
     const alice = await registerAndLogin("alice@example.com");
     const bob = await registerAndLogin("bob@example.com");
@@ -79,7 +86,7 @@ describe("compare", () => {
     expect(body.verdict).toBe("Pick A.");
     expect(body.best_index).toBe(0);
     const sent = await calls[0].json<any>();
-    expect(calls[0].url).toContain("gemini-2.5-flash:generateContent");
+    expect(calls[0].url).toContain("gemini-3.6-flash:generateContent");
     expect(sent.generationConfig.responseMimeType).toBe("application/json");
     expect(sent.contents[0].parts[0].text).toContain("Türkçe");
   });
@@ -141,6 +148,9 @@ describe("price alerts", () => {
     await api(`/favorites/${fav.id}`, { method: "PATCH", json: { target_price: 100 }, headers });
     await api("/user/me/device-token", { method: "POST", json: { token: "dev-1" }, headers });
 
+    // Each alert is checked once a day; make it due again.
+    const nextDay = () => env.DB.prepare("UPDATE favorites SET last_checked_at = '2020-01-01T00:00:00.000Z'").run();
+
     let price = 95;
     const sent: any[] = [];
     mockFetch({
@@ -165,15 +175,43 @@ describe("price alerts", () => {
     expect(sent[0].notification.title).toBe("Fiyat düştü!");
     expect(sent[0].data).toMatchObject({ type: "price_alert", link: "https://a.example", favorite_id: String(fav.id) });
     expect(sent[0].apns.payload.aps.sound).toBe("default");
-    expect((await runPriceCheck(jobEnv)).notified).toBe(0); // same price
+    expect((await runPriceCheck(jobEnv)).checked).toBe(0); // already checked today
+    await nextDay();
+    expect(await runPriceCheck(jobEnv)).toMatchObject({ checked: 1, notified: 0 }); // same price
     price = 90;
+    await nextDay();
     expect((await runPriceCheck(jobEnv)).notified).toBe(1);
     price = 150;
+    await nextDay();
     expect((await runPriceCheck(jobEnv)).notified).toBe(0);
     expect((await json(await api("/favorites/", { headers })))[0].last_checked_price).toBe(150);
 
+    await nextDay();
     await setPremium("user@example.com", new Date(Date.now() - 86_400_000).toISOString());
     expect((await runPriceCheck(jobEnv)).checked).toBe(0);
+  });
+
+  it("doesn't let failing searches or expired plans block other alerts", async () => {
+    const lapsed = await registerAndLogin("lapsed@example.com");
+    const active = await registerAndLogin("active@example.com");
+    await setPremium("lapsed@example.com");
+    await setPremium("active@example.com");
+    for (const [headers, title] of [[lapsed, "Lapsed"], [active, "Broken"], [active, "Phone A"]] as const) {
+      const fav = await favorite(headers, { title, link: `https://x.example/${encodeURIComponent(title)}` });
+      await api(`/favorites/${fav.id}`, { method: "PATCH", json: { target_price: 10 }, headers });
+    }
+    await setPremium("lapsed@example.com", new Date(Date.now() - 86_400_000).toISOString());
+    const searched: string[] = [];
+    mockFetch({
+      "https://serpapi.com/": (req) => {
+        const q = new URL(req.url).searchParams.get("q")!;
+        searched.push(q);
+        return q === "Broken" ? jsonResponse({}, 500) : jsonResponse({ shopping_results: [] });
+      },
+    });
+    const oneAtATime = { ...env, JOB_BATCH_SIZE: "1" };
+    for (let i = 0; i < 3; i++) await runPriceCheck(oneAtATime);
+    expect(searched).toEqual(["Broken", "Phone A"]);
   });
 
   it("drops unregistered tokens and doesn't mark the alert as sent", async () => {
@@ -299,6 +337,15 @@ describe("google play billing", () => {
     expect((await verify(alice, overrides)).status).toBe(200);
     subs[TOKEN_OK] = subscription();
     expect((await verify(bob, overrides)).status).toBe(409);
+  });
+
+  it("lets a re-registered user keep the subscription of their deleted account", async () => {
+    const { subs, overrides } = await playEnv();
+    const old = await registerAndLogin();
+    subs[TOKEN_OK] = subscription(undefined, undefined, undefined, await userIdFor());
+    expect((await verify(old, overrides)).status).toBe(200);
+    expect((await api("/user/me", { method: "DELETE", headers: old })).status).toBe(204);
+    expect((await verify(await registerAndLogin(), overrides)).status).toBe(200);
   });
 
   it("keeps an expired subscription on free", async () => {

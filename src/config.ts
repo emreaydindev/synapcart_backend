@@ -17,6 +17,7 @@ export interface Settings {
   deleteTokenHours: number;
   maxMessageLength: number;
   geminiTimeoutMs: number;
+  jobBatchSize: number;
   premiumAnalystModel: string;
   playPackageName: string;
   playSubscriptionIds: string[];
@@ -49,7 +50,8 @@ export function settings(env: Env): Settings {
     deleteTokenHours: 24,
     maxMessageLength: 1000,
     geminiTimeoutMs: 30_000,
-    premiumAnalystModel: env.PREMIUM_ANALYST_MODEL || "gemini-2.5-flash",
+    jobBatchSize: Math.max(1, Math.floor(Number(env.JOB_BATCH_SIZE)) || 15),
+    premiumAnalystModel: env.PREMIUM_ANALYST_MODEL || "gemini-3.6-flash",
     playPackageName: env.PLAY_PACKAGE_NAME || "com.neilb.synapcart",
     playSubscriptionIds: list(env.PLAY_SUBSCRIPTION_IDS, ["synapcart_premium"]),
     appleBundleId: env.APPLE_BUNDLE_ID || "com.neilb.synapcart",
