@@ -3,7 +3,8 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 /**
  * An HTTP error whose body is {"detail": <string>, "code"?: <machine code>}.
  * Clients branch on `code` (the apps open the paywall on 402 quota_exceeded /
- * premium_required / history_locked, and the consent screen on 403 ai_consent_required).
+ * premium_required / history_locked, the consent screen on 403 ai_consent_required and the
+ * verification screen on 403 email_unverified). `detail` is Turkish here; app.ts translates it.
  */
 export class ApiError extends Error {
   constructor(
@@ -46,6 +47,12 @@ export const aiConsentRequired = () =>
     "Asistanı kullanmak için önce verilerinin yapay zekâ hizmetiyle paylaşılmasına izin vermelisin.",
     "ai_consent_required",
   );
+
+export const emailUnverified = () =>
+  new ApiError(403, "Asistanı kullanmak için önce e-posta adresini doğrula.", "email_unverified");
+
+export const alertLimit = (limit: number) =>
+  new ApiError(409, `En fazla ${limit} fiyat alarmı kurabilirsin. Yenisi için birini kaldır.`, "alert_limit");
 
 export const rateLimited = () =>
   new ApiError(429, "Çok fazla istek gönderdiniz. Lütfen biraz bekleyip tekrar deneyin.", "rate_limited");

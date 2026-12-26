@@ -59,6 +59,8 @@ export const schemas = {
       .superRefine((v, ctx) => {
         if (!v) fail(ctx, "İsim boş olamaz.");
       }),
+    /** The app's language, for the verification email. Unknown values fall back to Turkish. */
+    language: z.enum(SUPPORTED_LANGUAGES).nullish().catch(null),
   }),
   login: z.object({ email, password: z.string().max(256) }),
   emailOnly: z.object({ email }),

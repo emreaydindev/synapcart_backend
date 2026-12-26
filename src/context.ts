@@ -4,8 +4,9 @@ import type { UserRow } from "./db";
 import { getUserByEmail } from "./db";
 import { settings } from "./config";
 import { decodeAccessToken } from "./lib/security";
-import { ApiError, aiConsentRequired, premiumRequired, rateLimited, unauthorized } from "./lib/errors";
-import { isPremium } from "./services/plan";
+import { ApiError, aiConsentRequired, emailUnverified, premiumRequired, rateLimited, unauthorized } from "./lib/errors";
+import { translate } from "./lib/i18n";
+import { isPremium, needsEmailVerification } from "./services/plan";
 
 export type AppEnv = { Bindings: Env; Variables: { user: UserRow } };
 export type Ctx = Context<AppEnv>;
@@ -45,6 +46,12 @@ export const requireAiConsent: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
+/** Free accounts verify their email before they can spend Gemini and SerpAPI calls. */
+export const requireVerifiedEmail: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (needsEmailVerification(c.env, c.var.user)) throw emailUnverified();
+  await next();
+};
+
 export const clientIp = (c: Ctx) =>
   c.req.header("cf-connecting-ip") ?? c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
 
@@ -66,8 +73,8 @@ export function rateLimit(name: LimiterName, scope: string): MiddlewareHandler<A
   };
 }
 
-export function errorBody(err: ApiError) {
-  const body: Record<string, unknown> = { detail: err.detail };
+export function errorBody(err: ApiError, language: "tr" | "en" = "tr") {
+  const body: Record<string, unknown> = { detail: translate(err.detail, language) };
   if (err.code) body.code = err.code;
   const errors = (err as ApiError & { errors?: unknown }).errors;
   if (errors) body.errors = errors;

@@ -30,6 +30,11 @@
     "CORS_ORIGINS": "https://synapcart.emreaydin.dev",
     "APP_FRONTEND_URL": "https://synapcart.emreaydin.dev",
     "EMAIL_FROM": "noreply@synapcart.emreaydin.dev",
+    // Emergency switch: "false" lets free accounts use the assistant without a verified email.
+    "REQUIRE_EMAIL_VERIFICATION": "true",
+    // Raise only when an old app version can no longer work with this server.
+    "MIN_IOS_VERSION": "1.0.0",
+    "MIN_ANDROID_VERSION": "1.0.0",
     "PASSWORD_ITERATIONS": "25000",
     "PREMIUM_ANALYST_MODEL": "gemini-3.6-flash",
     "PLAY_PACKAGE_NAME": "com.neilb.synapcart",
@@ -45,8 +50,7 @@
     {
       "binding": "DB",
       "database_name": "synapcart-prod",
-      // OWNER: `wrangler d1 create synapcart-prod`, then paste the id here.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "313ac8c8-ebc9-40f8-a8fc-4b1e0049eca0",
       "migrations_dir": "migrations"
     }
   ],
@@ -67,6 +71,9 @@
         "CORS_ORIGINS": "https://staging.synapcart.emreaydin.dev,http://localhost:3000",
         "APP_FRONTEND_URL": "https://staging.synapcart.emreaydin.dev",
         "EMAIL_FROM": "noreply@synapcart.emreaydin.dev",
+        "REQUIRE_EMAIL_VERIFICATION": "true",
+        "MIN_IOS_VERSION": "1.0.0",
+        "MIN_ANDROID_VERSION": "1.0.0",
         "PASSWORD_ITERATIONS": "25000",
         "PREMIUM_ANALYST_MODEL": "gemini-3.6-flash",
         "PLAY_PACKAGE_NAME": "com.neilb.synapcart",

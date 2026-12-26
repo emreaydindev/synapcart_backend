@@ -14,6 +14,11 @@ export interface Env {
   CORS_ORIGINS?: string; // comma-separated
   APP_FRONTEND_URL?: string;
   EMAIL_FROM?: string;
+  /** "false" lets free accounts use the assistant without a verified email (for an email outage). */
+  REQUIRE_EMAIL_VERIFICATION?: string;
+  /** Oldest app versions that still work, e.g. "1.2.0". Older apps ask the user to update. */
+  MIN_IOS_VERSION?: string;
+  MIN_ANDROID_VERSION?: string;
   PASSWORD_ITERATIONS?: string; // PBKDF2 count, 10000-100000 (default 100000)
   ACCESS_TOKEN_EXPIRE_MINUTES?: string;
   PREMIUM_ANALYST_MODEL?: string;

@@ -21,6 +21,9 @@ export interface UserRow {
   delete_token: string | null;
   delete_token_expires: string | null;
   ai_consent_at: string | null;
+  email_verified_at: string | null;
+  verify_token: string | null;
+  verify_token_expires: string | null;
 }
 
 export interface SessionRow {

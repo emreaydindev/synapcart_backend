@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { AppEnv, Ctx } from "../context";
-import { rateLimit, requireAiConsent, requirePremium, requireUser } from "../context";
+import { rateLimit, requireAiConsent, requirePremium, requireUser, requireVerifiedEmail } from "../context";
 import type { MessageRow, SessionRow, UserRow } from "../db";
 import { ApiError, historyLocked, notFound, quotaExceeded } from "../lib/errors";
 import { nowIso } from "../lib/time";
@@ -107,7 +107,7 @@ chat.get("/agent/:id/messages", async (c) => {
 
 // --- Agent ---
 
-chat.post("/agent/:id", requireAiConsent, rateLimit("AGENT_LIMITER", "agent"), async (c) => {
+chat.post("/agent/:id", requireVerifiedEmail, requireAiConsent, rateLimit("AGENT_LIMITER", "agent"), async (c) => {
   const body = await parseJson(c, schemas.chat);
   const { id, input } = await startAgentTurn(c, body.message);
   let result: AgentEvent;
@@ -126,7 +126,7 @@ chat.post("/agent/:id", requireAiConsent, rateLimit("AGENT_LIMITER", "agent"), a
 
 const sse = (event: object) => `data: ${JSON.stringify(event)}\n\n`;
 
-chat.post("/agent/:id/stream", requireAiConsent, rateLimit("AGENT_LIMITER", "agent"), async (c) => {
+chat.post("/agent/:id/stream", requireVerifiedEmail, requireAiConsent, rateLimit("AGENT_LIMITER", "agent"), async (c) => {
   const body = await parseJson(c, schemas.chat);
   const { id, input } = await startAgentTurn(c, body.message);
   const { id: userId, language } = c.var.user;

@@ -21,7 +21,7 @@ export interface PlanLimits {
   analystModel: string;
   maxSessions: number | null; // null = unlimited history
   compare: boolean;
-  priceAlerts: boolean;
+  priceAlerts: number; // active alerts; each one costs about a search a day
 }
 
 export function limitsFor(env: Env, plan: string): PlanLimits {
@@ -33,7 +33,7 @@ export function limitsFor(env: Env, plan: string): PlanLimits {
       analystModel: settings(env).premiumAnalystModel,
       maxSessions: null,
       compare: true,
-      priceAlerts: true,
+      priceAlerts: 10,
     };
   }
   return {
@@ -43,7 +43,7 @@ export function limitsFor(env: Env, plan: string): PlanLimits {
     analystModel: DEFAULT_MODEL,
     maxSessions: 10,
     compare: false,
-    priceAlerts: false,
+    priceAlerts: 0,
   };
 }
 
@@ -56,6 +56,10 @@ export function effectivePlan(user: Pick<UserRow, "plan" | "plan_expires_at">, n
 
 export const getLimits = (env: Env, user: UserRow) => limitsFor(env, effectivePlan(user));
 export const isPremium = (user: UserRow) => effectivePlan(user) === PLAN_PREMIUM;
+
+/** Free accounts must verify their email first, so one person can't collect free quotas. */
+export const needsEmailVerification = (env: Env, user: UserRow) =>
+  settings(env).requireEmailVerification && !user.email_verified_at && !isPremium(user);
 
 export async function usageToday(db: D1Database, userId: string): Promise<number> {
   const row = await db
