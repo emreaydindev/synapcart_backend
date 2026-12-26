@@ -20,6 +20,7 @@ export interface UserRow {
   reset_token_expires: string | null;
   delete_token: string | null;
   delete_token_expires: string | null;
+  ai_consent_at: string | null;
 }
 
 export interface SessionRow {

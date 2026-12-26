@@ -82,6 +82,13 @@ export const schemas = {
       .superRefine((v, ctx) => {
         if (v && !(SUPPORTED_CURRENCIES as readonly string[]).includes(v)) fail(ctx, "Desteklenmeyen para birimi.");
       }),
+    ai_consent: z.boolean().nullish(),
+  }),
+  answerReport: z.object({
+    source: z.enum(["chat", "compare"]),
+    reason: z.enum(["offensive", "wrong", "unsafe", "other"]),
+    comment: optStr(500).transform((v) => v?.trim() || null),
+    answer: z.string().trim().min(1).max(10_000),
   }),
   deviceToken: z.object({
     token: z.string().min(1).max(4096),

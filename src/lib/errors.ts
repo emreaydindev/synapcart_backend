@@ -3,7 +3,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 /**
  * An HTTP error whose body is {"detail": <string>, "code"?: <machine code>}.
  * Clients branch on `code` (the apps open the paywall on 402 quota_exceeded /
- * premium_required / history_locked).
+ * premium_required / history_locked, and the consent screen on 403 ai_consent_required).
  */
 export class ApiError extends Error {
   constructor(
@@ -38,6 +38,13 @@ export const historyLocked = () =>
     402,
     "Bu eski sohbet ücretsiz planda kilitli. Tüm geçmişine erişmek için Premium'a geç.",
     "history_locked",
+  );
+
+export const aiConsentRequired = () =>
+  new ApiError(
+    403,
+    "Asistanı kullanmak için önce verilerinin yapay zekâ hizmetiyle paylaşılmasına izin vermelisin.",
+    "ai_consent_required",
   );
 
 export const rateLimited = () =>

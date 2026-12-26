@@ -38,8 +38,9 @@ Port **8001** is the local convention; the apps' debug builds and the web portal
 - **`src/config.ts`**: `settings(env)` parses vars once per env object; its defaults are the production values. **`src/env.ts`** types the bindings.
 - **`src/context.ts`**
   - `requireUser` sets `c.var.user`, and `requirePremium` follows it.
+  - `requireAiConsent` guards every route that calls Gemini or SerpAPI for a user (agent, stream, compare). Put it on any new one.
   - `rateLimit(binding, scope)` uses the Workers Rate Limiting bindings. It is keyed by user id or client IP and is a no-op when `ENV=test` or the binding is absent.
-- **`src/routes/*`**: `auth`, `user` (`/user/me`…), `chat` (sessions, messages, agent, `stream`, compare), `favorites`, `billing` (google verify/rtdn, apple verify/notifications).
+- **`src/routes/*`**: `auth`, `user` (`/user/me`…), `chat` (sessions, messages, agent, `stream`, compare, reports), `favorites`, `billing` (google verify/rtdn, apple verify/notifications).
 - **`src/services/*`**
   - `agent.ts` is the state machine.
   - `gemini.ts` holds the REST calls and prompts.
@@ -66,6 +67,10 @@ Port **8001** is the local convention; the apps' debug builds and the web portal
   - Every error is `{"detail": "<string>"}`, and validation errors are 422 with one readable `detail`.
   - A zod `custom` issue message becomes the `detail` verbatim; other issues become `Geçersiz alan: <field>`.
   - Plan errors are 402 with `code` `quota_exceeded`, `premium_required` or `history_locked`; the apps open the paywall on these. Rate-limit errors are 429 `rate_limited`.
+  - Without AI consent the AI routes return 403 `ai_consent_required`; the apps show their consent screen on it.
+- **AI consent:** `users.ai_consent_at` is the time the user agreed, or NULL. `/user/me` returns it as the boolean `ai_consent`, and `PATCH /user/me {ai_consent}` agrees or withdraws.
+- **Answer reports:** `POST /chat/reports {source, reason, comment, answer}` copies the answer into `answer_reports`. There is no admin page; list the open ones with
+  `npx wrangler d1 execute DB --env staging --remote --command "SELECT id, created_at, source, reason, comment, answer FROM answer_reports WHERE status = 'open' ORDER BY id"` (production: `--env=""`), then set `status = 'closed'`.
 - **Auth**
   - The JWT is HS256. `sub` is the user's **email**, `tv` is `token_version`, and tokens last 7 days.
   - Bumping `token_version` (password reset or change) revokes every token.
