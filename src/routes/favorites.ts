@@ -2,9 +2,10 @@ import { Hono } from "hono";
 import type { AppEnv, Ctx } from "../context";
 import { requirePremium, requireUser } from "../context";
 import type { FavoriteRow } from "../db";
-import { ApiError, notFound } from "../lib/errors";
+import { ApiError, alertLimit, notFound } from "../lib/errors";
 import { nowIso } from "../lib/time";
 import { parseJson, schemas } from "../lib/validation";
+import { getLimits } from "../services/plan";
 
 const favorites = new Hono<AppEnv>();
 favorites.use("*", requireUser);
@@ -84,12 +85,23 @@ favorites.delete("/by-link", async (c) => {
 /** Set or clear the price-alert target (premium). A new target re-arms the alert. */
 favorites.patch("/:id", requirePremium, async (c) => {
   const body = await parseJson(c, schemas.favoriteUpdate);
+  const id = favoriteId(c);
+  const target = body.target_price ?? null;
+  const limit = getLimits(c.env, c.var.user).priceAlerts;
+  // The limit is part of the update, so parallel requests can't exceed it. Changing or clearing an
+  // existing alert is always allowed.
   const row = await c.env.DB.prepare(
-    "UPDATE favorites SET target_price = ?, last_notified_price = NULL WHERE id = ? AND user_id = ? RETURNING *",
+    `UPDATE favorites SET target_price = ?1, last_notified_price = NULL
+     WHERE id = ?2 AND user_id = ?3 AND (?1 IS NULL OR target_price IS NOT NULL
+       OR (SELECT COUNT(*) FROM favorites WHERE user_id = ?3 AND target_price IS NOT NULL) < ?4)
+     RETURNING *`,
   )
-    .bind(body.target_price ?? null, favoriteId(c), c.var.user.id)
+    .bind(target, id, c.var.user.id, limit)
     .first<FavoriteRow>();
-  if (!row) throw notFound("Favori ürün bulunamadı.");
+  if (!row) {
+    const exists = await c.env.DB.prepare("SELECT 1 FROM favorites WHERE id = ? AND user_id = ?").bind(id, c.var.user.id).first();
+    throw exists ? alertLimit(limit) : notFound("Favori ürün bulunamadı.");
+  }
   return c.json(favoriteResponse(row));
 });
 

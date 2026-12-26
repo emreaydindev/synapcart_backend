@@ -5,7 +5,8 @@
  */
 import type { Env } from "../env";
 import { settings } from "../config";
-import { buildDeleteUrl, buildResetUrl } from "../lib/security";
+import type { UserRow } from "../db";
+import { buildDeleteUrl, buildResetUrl, buildVerifyUrl } from "../lib/security";
 
 // Brand tokens, kept in sync with the apps and web portal.
 const BG = "#060B14";
@@ -18,18 +19,20 @@ const TEXT = "#E8EEF8";
 const TEXT_MUTED = "#9AA8C1";
 const DANGER = "#F87171";
 
+type Language = "tr" | "en";
+
 export class EmailError extends Error {}
 
 const escape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
 
-function html(title: string, intro: string, button: string, url: string, footer: string, danger = false): string {
+function html(language: Language, title: string, intro: string, button: string, url: string, footer: string, danger = false): string {
   const href = escape(url);
   const buttonStyle = danger
     ? `background:${DANGER};color:#2A0707;`
     : `background:${PRIMARY};background-image:linear-gradient(135deg,${PRIMARY},${SECONDARY});color:${ON_PRIMARY};`;
   return `<!DOCTYPE html>
-<html lang="tr">
+<html lang="${language}">
   <body style="margin:0;padding:0;background:${BG};font-family:Arial,Helvetica,sans-serif;color:${TEXT};">
     <table width="100%" cellpadding="0" cellspacing="0" style="background:${BG};padding:40px 16px;">
       <tr>
@@ -49,7 +52,7 @@ function html(title: string, intro: string, button: string, url: string, footer:
             </tr>
             <tr>
               <td style="padding:20px 32px 8px 32px;text-align:center;">
-                <p style="margin:0;font-size:14px;line-height:22px;color:${TEXT_MUTED};">Buton çalışmazsa aşağıdaki bağlantıyı kopyalayın:</p>
+                <p style="margin:0;font-size:14px;line-height:22px;color:${TEXT_MUTED};">${language === "tr" ? "Buton çalışmazsa aşağıdaki bağlantıyı kopyalayın:" : "If the button doesn't work, copy this link:"}</p>
                 <p style="margin:10px 0 0 0;word-break:break-all;font-size:13px;line-height:20px;">
                   <a href="${href}" style="color:${PRIMARY};text-decoration:underline;">${escape(url)}</a>
                 </p>
@@ -122,34 +125,94 @@ async function sendWithResend(env: Env, apiKey: string, message: OutgoingEmail):
   if (!res.ok) throw new EmailError(`Email send failed: Resend returned ${res.status}`);
 }
 
-export async function sendResetEmail(env: Env, email: string, token: string) {
-  const url = buildResetUrl(env, token);
-  const footer = `Bu link ${settings(env).resetTokenHours} saat geçerlidir. Talebi siz oluşturmadıysanız bu maili yok sayabilirsiniz.`;
-  const text = `Merhaba,\n\nŞifrenizi sıfırlamak için aşağıdaki linke tıklayın:\n\n${url}\n\n${footer}\n\nSynapCart\n`;
+interface Copy {
+  subject: string;
+  title: string;
+  intro: string;
+  button: string;
+  footer: string;
+}
+
+type Recipient = Pick<UserRow, "email" | "language">;
+
+/** Turkish for Turkish users; everyone else gets English. */
+const languageOf = (user: Recipient): Language => ((user.language || "tr").toLowerCase() === "tr" ? "tr" : "en");
+
+async function sendLink(env: Env, to: Recipient, copy: Copy, url: string, danger = false) {
+  const language = languageOf(to);
+  const hello = language === "tr" ? "Merhaba," : "Hello,";
   await send(env, {
-    to: email,
-    subject: "SynapCart - Şifre Sıfırlama",
-    text,
-    html: html(
-      "Şifre Sıfırlama Talebi",
-      "Hesabınız için bir şifre sıfırlama isteği aldık. Devam etmek için aşağıdaki butona tıklayın.",
-      "Şifremi Sıfırla",
-      url,
-      footer,
-    ),
+    to: to.email,
+    subject: `SynapCart - ${copy.subject}`,
+    text: `${hello}\n\n${copy.intro}\n\n${copy.button}:\n\n${url}\n\n${copy.footer}\n\nSynapCart\n`,
+    html: html(language, copy.title, copy.intro, copy.button, url, copy.footer, danger),
   });
 }
 
-export async function sendDeleteEmail(env: Env, email: string, token: string) {
-  const url = buildDeleteUrl(env, token);
-  const footer = `Bu link ${settings(env).deleteTokenHours} saat geçerlidir. Talebi siz oluşturmadıysanız bu maili yok sayın; hesabınız silinmez.`;
-  const intro =
-    "Hesabınızın silinmesi için bir talep aldık. Onaylarsanız hesabınız, sohbet geçmişiniz ve favorileriniz kalıcı olarak silinir. Bu işlem geri alınamaz.";
-  const text = `Merhaba,\n\n${intro}\n\nSilme işlemini onaylamak için aşağıdaki linki açın:\n\n${url}\n\n${footer}\n\nSynapCart\n`;
-  await send(env, {
-    to: email,
-    subject: "SynapCart - Hesap Silme Onayı",
-    text,
-    html: html("Hesap Silme Talebi", intro, "Hesabımı Sil", url, footer, true),
-  });
+export async function sendVerifyEmail(env: Env, user: Recipient, token: string) {
+  const hours = settings(env).verifyTokenHours;
+  const copy: Record<Language, Copy> = {
+    tr: {
+      subject: "E-posta Doğrulama",
+      title: "E-posta adresini doğrula",
+      intro: "SynapCart'a hoş geldiniz. Asistanı kullanmaya başlamak için bu e-posta adresinin size ait olduğunu doğrulayın.",
+      button: "E-postamı Doğrula",
+      footer: `Bu link ${hours} saat geçerlidir. Bu hesabı siz oluşturmadıysanız bu maili yok sayabilirsiniz.`,
+    },
+    en: {
+      subject: "Verify your email",
+      title: "Verify your email address",
+      intro: "Welcome to SynapCart. To start using the assistant, confirm that this email address is yours.",
+      button: "Verify my email",
+      footer: `This link is valid for ${hours} hours. If you didn't create this account, you can ignore this email.`,
+    },
+  };
+  const language = languageOf(user);
+  await sendLink(env, user, copy[language], buildVerifyUrl(env, token, language));
+}
+
+export async function sendResetEmail(env: Env, user: Recipient, token: string) {
+  const hours = settings(env).resetTokenHours;
+  const copy: Record<Language, Copy> = {
+    tr: {
+      subject: "Şifre Sıfırlama",
+      title: "Şifre Sıfırlama Talebi",
+      intro: "Hesabınız için bir şifre sıfırlama isteği aldık. Yeni şifre belirlemek için aşağıdaki bağlantıyı açın.",
+      button: "Şifremi Sıfırla",
+      footer: `Bu link ${hours} saat geçerlidir. Talebi siz oluşturmadıysanız bu maili yok sayabilirsiniz.`,
+    },
+    en: {
+      subject: "Reset your password",
+      title: "Password reset request",
+      intro: "We received a request to reset your password. Open the link below to choose a new one.",
+      button: "Reset my password",
+      footer: `This link is valid for ${hours} hour${hours === 1 ? "" : "s"}. If you didn't ask for this, you can ignore this email.`,
+    },
+  };
+  const language = languageOf(user);
+  await sendLink(env, user, copy[language], buildResetUrl(env, token, language));
+}
+
+export async function sendDeleteEmail(env: Env, user: Recipient, token: string) {
+  const hours = settings(env).deleteTokenHours;
+  const copy: Record<Language, Copy> = {
+    tr: {
+      subject: "Hesap Silme Onayı",
+      title: "Hesap Silme Talebi",
+      intro:
+        "Hesabınızın silinmesi için bir talep aldık. Onaylarsanız hesabınız, sohbet geçmişiniz ve favorileriniz kalıcı olarak silinir. Bu işlem geri alınamaz.",
+      button: "Hesabımı Sil",
+      footer: `Bu link ${hours} saat geçerlidir. Talebi siz oluşturmadıysanız bu maili yok sayın; hesabınız silinmez.`,
+    },
+    en: {
+      subject: "Confirm account deletion",
+      title: "Account deletion request",
+      intro:
+        "We received a request to delete your account. If you confirm, your account, chat history and favorites are permanently deleted. This can't be undone.",
+      button: "Delete my account",
+      footer: `This link is valid for ${hours} hours. If you didn't ask for this, ignore this email and your account stays as it is.`,
+    },
+  };
+  const language = languageOf(user);
+  await sendLink(env, user, copy[language], buildDeleteUrl(env, token, language), true);
 }

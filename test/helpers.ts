@@ -24,9 +24,10 @@ export async function json<T = any>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
-export async function registerAndLogin(email = "user@example.com", password = "secret123", name = "Ada", aiConsent = true) {
+export async function registerAndLogin(email = "user@example.com", password = "secret123", name = "Ada", aiConsent = true, verified = true) {
   let r = await api("/auth/register", { method: "POST", json: { email, password, name } });
   expect(r.status, await r.clone().text()).toBe(201);
+  if (verified) await env.DB.prepare("UPDATE users SET email_verified_at = created_at WHERE email = ?").bind(email).run();
   r = await api("/auth/login", { method: "POST", json: { email, password } });
   expect(r.status).toBe(200);
   const token = (await json(r)).access_token as string;

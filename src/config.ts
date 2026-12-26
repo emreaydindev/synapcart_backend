@@ -15,6 +15,10 @@ export interface Settings {
   accessTokenMinutes: number;
   resetTokenHours: number;
   deleteTokenHours: number;
+  verifyTokenHours: number;
+  requireEmailVerification: boolean;
+  minIosVersion: string;
+  minAndroidVersion: string;
   maxMessageLength: number;
   geminiTimeoutMs: number;
   jobBatchSize: number;
@@ -48,6 +52,10 @@ export function settings(env: Env): Settings {
     accessTokenMinutes: Number(env.ACCESS_TOKEN_EXPIRE_MINUTES) || 60 * 24 * 7,
     resetTokenHours: 1,
     deleteTokenHours: 24,
+    verifyTokenHours: 48,
+    requireEmailVerification: env.REQUIRE_EMAIL_VERIFICATION !== "false",
+    minIosVersion: env.MIN_IOS_VERSION || "1.0.0",
+    minAndroidVersion: env.MIN_ANDROID_VERSION || "1.0.0",
     maxMessageLength: 1000,
     geminiTimeoutMs: 30_000,
     jobBatchSize: Math.max(1, Math.floor(Number(env.JOB_BATCH_SIZE)) || 15),

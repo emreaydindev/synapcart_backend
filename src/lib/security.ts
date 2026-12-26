@@ -25,8 +25,10 @@ export async function decodeAccessToken(env: Env, token: string): Promise<{ sub:
   }
 }
 
-export const buildResetUrl = (env: Env, token: string) =>
-  `${settings(env).frontendUrl}/reset-password?token=${encodeURIComponent(token)}`;
+/** A website page in the user's language: Turkish at the root, English under /en. */
+const pageUrl = (env: Env, page: string, token: string, language: string) =>
+  `${settings(env).frontendUrl}${language === "tr" ? "" : "/en"}/${page}?token=${encodeURIComponent(token)}`;
 
-export const buildDeleteUrl = (env: Env, token: string) =>
-  `${settings(env).frontendUrl}/delete-account?token=${encodeURIComponent(token)}`;
+export const buildResetUrl = (env: Env, token: string, language: string) => pageUrl(env, "reset-password", token, language);
+export const buildDeleteUrl = (env: Env, token: string, language: string) => pageUrl(env, "delete-account", token, language);
+export const buildVerifyUrl = (env: Env, token: string, language: string) => pageUrl(env, "verify-email", token, language);

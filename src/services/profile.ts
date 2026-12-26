@@ -1,6 +1,6 @@
 import type { Env } from "../env";
 import type { UserRow } from "../db";
-import { PLAN_PREMIUM, getLimits, usageToday } from "./plan";
+import { PLAN_PREMIUM, getLimits, needsEmailVerification, usageToday } from "./plan";
 
 /** The profile shape returned by /user/me, the billing endpoints and /auth/register. */
 export async function profileResponse(env: Env, user: UserRow) {
@@ -18,5 +18,6 @@ export async function profileResponse(env: Env, user: UserRow) {
     usage_today: await usageToday(env.DB, user.id),
     daily_limit: limits.dailyMessages,
     ai_consent: user.ai_consent_at !== null,
+    needs_email_verification: needsEmailVerification(env, user),
   };
 }

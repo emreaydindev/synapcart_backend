@@ -4,6 +4,7 @@ import type { AppEnv } from "./context";
 import { errorBody } from "./context";
 import { settings } from "./config";
 import { ApiError } from "./lib/errors";
+import { requestLanguage, translate } from "./lib/i18n";
 import auth from "./routes/auth";
 import billing from "./routes/billing";
 import chat from "./routes/chat";
@@ -27,10 +28,10 @@ app.use("*", async (c, next) => {
 
 app.onError((err, c) => {
   if (err instanceof ApiError) {
-    return c.json(errorBody(err), err.status, err.headers);
+    return c.json(errorBody(err, requestLanguage(c)), err.status, err.headers);
   }
   console.error(`Unhandled error on ${c.req.method} ${c.req.path}`, err);
-  return c.json({ detail: "Beklenmeyen bir hata oluştu. Lütfen tekrar deneyin." }, 500);
+  return c.json({ detail: translate("Beklenmeyen bir hata oluştu. Lütfen tekrar deneyin.", requestLanguage(c)) }, 500);
 });
 
 app.notFound((c) => c.json({ detail: "Not Found" }, 404));
@@ -45,6 +46,14 @@ v1.get("/health", async (c) => {
     return c.json({ status: "degraded", database: "unreachable" }, 503);
   }
   return c.json({ status: "ok", service: "v1_api", database: "ok", env: settings(c.env).env });
+});
+/** Read by the apps at launch: an app older than `min_version` asks the user to update. */
+v1.get("/app-config", (c) => {
+  const s = settings(c.env);
+  return c.json({
+    ios: { min_version: s.minIosVersion, store_url: s.appleAppId ? `https://apps.apple.com/app/id${s.appleAppId}` : null },
+    android: { min_version: s.minAndroidVersion, store_url: `https://play.google.com/store/apps/details?id=${s.playPackageName}` },
+  });
 });
 v1.route("/auth", auth);
 v1.route("/chat", chat);

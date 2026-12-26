@@ -8,7 +8,7 @@ import { hashPassword, verifyPassword } from "../lib/password";
 import { nowIso } from "../lib/time";
 import { parseJson, schemas } from "../lib/validation";
 import { profileResponse } from "../services/profile";
-import { issueToken } from "./auth";
+import { issueToken, sendVerification } from "./auth";
 
 const user = new Hono<AppEnv>();
 user.use("*", requireUser);
@@ -59,6 +59,17 @@ user.post("/me/password", rateLimit("AUTH_LIMITER", "password"), async (c) => {
   });
   // Other devices are logged out; this one gets a fresh token.
   return c.json(await issueToken(c, fresh));
+});
+
+/** Sends the verification link again (at most one email every two minutes). */
+user.post("/me/verify-email", rateLimit("EMAIL_LIMITER", "verify"), async (c) => {
+  try {
+    await sendVerification(c, c.var.user);
+  } catch (e) {
+    console.error("Failed to send verification email", (e as Error).message);
+    throw new ApiError(502, "Doğrulama e-postası şu an gönderilemedi. Lütfen birazdan tekrar dene.");
+  }
+  return c.body(null, 204);
 });
 
 /**
