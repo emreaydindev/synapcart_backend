@@ -4,7 +4,7 @@ import type { UserRow } from "./db";
 import { getUserByEmail } from "./db";
 import { settings } from "./config";
 import { decodeAccessToken } from "./lib/security";
-import { ApiError, premiumRequired, rateLimited, unauthorized } from "./lib/errors";
+import { ApiError, aiConsentRequired, premiumRequired, rateLimited, unauthorized } from "./lib/errors";
 import { isPremium } from "./services/plan";
 
 export type AppEnv = { Bindings: Env; Variables: { user: UserRow } };
@@ -36,6 +36,12 @@ export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
 
 export const requirePremium: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!isPremium(c.var.user)) throw premiumRequired();
+  await next();
+};
+
+/** Nothing is sent to Gemini or SerpAPI for a user who hasn't agreed to it (App Store 5.1.2(i)). */
+export const requireAiConsent: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (!c.var.user.ai_consent_at) throw aiConsentRequired();
   await next();
 };
 

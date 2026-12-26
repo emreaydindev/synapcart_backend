@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { AppEnv, Ctx } from "../context";
-import { rateLimit, requirePremium, requireUser } from "../context";
+import { rateLimit, requireAiConsent, requirePremium, requireUser } from "../context";
 import type { MessageRow, SessionRow, UserRow } from "../db";
 import { ApiError, historyLocked, notFound, quotaExceeded } from "../lib/errors";
 import { nowIso } from "../lib/time";
@@ -107,7 +107,7 @@ chat.get("/agent/:id/messages", async (c) => {
 
 // --- Agent ---
 
-chat.post("/agent/:id", rateLimit("AGENT_LIMITER", "agent"), async (c) => {
+chat.post("/agent/:id", requireAiConsent, rateLimit("AGENT_LIMITER", "agent"), async (c) => {
   const body = await parseJson(c, schemas.chat);
   const { id, input } = await startAgentTurn(c, body.message);
   let result: AgentEvent;
@@ -126,7 +126,7 @@ chat.post("/agent/:id", rateLimit("AGENT_LIMITER", "agent"), async (c) => {
 
 const sse = (event: object) => `data: ${JSON.stringify(event)}\n\n`;
 
-chat.post("/agent/:id/stream", rateLimit("AGENT_LIMITER", "agent"), async (c) => {
+chat.post("/agent/:id/stream", requireAiConsent, rateLimit("AGENT_LIMITER", "agent"), async (c) => {
   const body = await parseJson(c, schemas.chat);
   const { id, input } = await startAgentTurn(c, body.message);
   const { id: userId, language } = c.var.user;
@@ -175,7 +175,7 @@ const COMPARE_ERROR: Record<string, string> = {
 };
 
 /** Structured pros/cons per product plus a verdict, in the user's language. */
-chat.post("/compare", requirePremium, rateLimit("AGENT_LIMITER", "agent"), async (c) => {
+chat.post("/compare", requirePremium, requireAiConsent, rateLimit("AGENT_LIMITER", "agent"), async (c) => {
   const body = await parseJson(c, schemas.compare);
   const user = c.var.user;
   const products = body.products;
@@ -200,6 +200,20 @@ chat.post("/compare", requirePremium, rateLimit("AGENT_LIMITER", "agent"), async
   });
   const best = Number.isInteger(data.best_index) && data.best_index! >= 0 && data.best_index! < products.length ? data.best_index : null;
   return c.json({ items, verdict: String(data.verdict ?? ""), best_index: best });
+});
+
+// --- Reports ---
+
+/** Stores an AI answer the user flagged. CLAUDE.md says how to list them. */
+chat.post("/reports", rateLimit("AGENT_LIMITER", "report"), async (c) => {
+  const body = await parseJson(c, schemas.answerReport);
+  const { meta } = await c.env.DB.prepare(
+    "INSERT INTO answer_reports (user_id, source, reason, comment, answer, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+  )
+    .bind(c.var.user.id, body.source, body.reason, body.comment, body.answer, nowIso())
+    .run();
+  console.log(`Answer report #${meta.last_row_id} (${body.source}, ${body.reason})`);
+  return c.body(null, 204);
 });
 
 export default chat;

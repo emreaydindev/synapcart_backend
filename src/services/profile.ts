@@ -17,5 +17,6 @@ export async function profileResponse(env: Env, user: UserRow) {
     plan_source: limits.plan === PLAN_PREMIUM ? user.plan_source : null,
     usage_today: await usageToday(env.DB, user.id),
     daily_limit: limits.dailyMessages,
+    ai_consent: user.ai_consent_at !== null,
   };
 }

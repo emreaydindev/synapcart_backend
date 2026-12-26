@@ -21,6 +21,8 @@ user.patch("/me", async (c) => {
   if (body.full_name != null) fields.full_name = body.full_name;
   if (body.language) fields.language = body.language;
   if (body.currency) fields.currency = body.currency;
+  // Keep the original time when the user agrees twice; false withdraws.
+  if (body.ai_consent != null) fields.ai_consent_at = body.ai_consent ? (c.var.user.ai_consent_at ?? nowIso()) : null;
   const fresh = await updateUser(c.env.DB, c.var.user.id, fields);
   return c.json(await profileResponse(c.env, fresh));
 });

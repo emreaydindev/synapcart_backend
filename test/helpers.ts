@@ -24,13 +24,15 @@ export async function json<T = any>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
-export async function registerAndLogin(email = "user@example.com", password = "secret123", name = "Ada") {
+export async function registerAndLogin(email = "user@example.com", password = "secret123", name = "Ada", aiConsent = true) {
   let r = await api("/auth/register", { method: "POST", json: { email, password, name } });
   expect(r.status, await r.clone().text()).toBe(201);
   r = await api("/auth/login", { method: "POST", json: { email, password } });
   expect(r.status).toBe(200);
   const token = (await json(r)).access_token as string;
-  return { Authorization: `Bearer ${token}` };
+  const headers = { Authorization: `Bearer ${token}` };
+  if (aiConsent) await api("/user/me", { method: "PATCH", json: { ai_consent: true }, headers });
+  return headers;
 }
 
 export async function userIdFor(email = "user@example.com"): Promise<string> {
