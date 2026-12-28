@@ -1,6 +1,7 @@
 /** Product search via SerpAPI's google_shopping engine, cached for 30 minutes in the Workers Cache API. */
 import type { Env } from "../env";
 import { settings } from "../config";
+import { isRestrictedProduct } from "../lib/restricted";
 
 export interface Product {
   title: string;
@@ -111,5 +112,5 @@ export async function searchProducts(
     products = ((data.shopping_results ?? []) as unknown[]).map(clean).filter((p): p is Product => p !== null);
     if (useCache) await cachePut(key, products);
   }
-  return products.slice(0, limit);
+  return products.filter((p) => !isRestrictedProduct(p.title)).slice(0, limit);
 }

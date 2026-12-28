@@ -65,7 +65,9 @@
     "staging": {
       "name": "synapcart-api-staging",
       "routes": [{ "pattern": "staging-api.synapcart.emreaydin.dev", "custom_domain": true }],
-      "triggers": { "crons": ["0 6-17 * * *"] },
+      // No cron: Workers Free allows 5 per account and production needs the slot. So staging sends no
+      // price alerts and refreshes no lapsed Apple subscriptions. Restore it on Workers Paid.
+      "triggers": { "crons": [] },
       "vars": {
         "ENV": "staging",
         "CORS_ORIGINS": "https://staging.synapcart.emreaydin.dev,http://localhost:3000",
