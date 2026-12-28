@@ -33,7 +33,7 @@ Port **8001** is the local convention; the apps' debug builds and the web portal
 
 ## Layout
 
-- **`src/index.ts`** exports `fetch` (the Hono `app`) and `scheduled`, an hourly Cron Trigger (06:00–17:00 UTC). The 06:00 run calls `refreshAppleSubscriptions`; the others call `runPriceCheck`. Each run handles `JOB_BATCH_SIZE` rows (default 15), because Workers Free allows 50 subrequests per invocation; raise it on Workers Paid.
+- **`src/index.ts`** exports `fetch` (the Hono `app`) and `scheduled`, an hourly Cron Trigger (06:00–17:00 UTC). Only production has it: Workers Free allows 5 cron triggers per account, so staging runs none. The 06:00 run calls `refreshAppleSubscriptions`; the others call `runPriceCheck`. Each run handles `JOB_BATCH_SIZE` rows (default 15), because Workers Free allows 50 subrequests per invocation; raise it on Workers Paid.
 - **`src/app.ts`** handles CORS (only `CORS_ORIGINS`; no credentials) and error mapping, mounts the routers under `/api/v1`, and serves `/api/v1/health`.
 - **`src/config.ts`**: `settings(env)` parses vars once per env object; its defaults are the production values. **`src/env.ts`** types the bindings.
 - **`src/context.ts`**
@@ -94,7 +94,8 @@ Port **8001** is the local convention; the apps' debug builds and the web portal
   - The same message is returned for unknown emails and for send failures.
   - Links are `{APP_FRONTEND_URL}/reset-password?token=…` `/delete-account?token=…` and `/verify-email?token=…`, under `/en` for users whose language isn't Turkish. Emails follow the same rule.
 - **Agent:** see `services/agent.ts`.
-  - **Flow:** router (`isShoppingRelated`), then searcher (`extractSearchQuery` → `searchProducts`, top `maxProducts`), then analyst. When there are no products, the analyst is skipped. Otherwise the route ends in a localized refusal.
+  - **Flow:** router (`classifyMessage`: shopping, restricted or other), then searcher (`extractSearchQuery` → `searchProducts`, top `maxProducts`), then analyst. When there are no products, the analyst is skipped. Otherwise the route ends in a localized refusal.
+  - **Restricted products:** alcohol, tobacco and vapes, weapons and sexual products are refused by the router and filtered from every search by `lib/restricted.ts`. The Play age rating answers depend on this; change both together.
   - **SSE events:** `routing` → `searching` → `thinking` (+`products`) → `completed` (+`analysis`, `products`). A refusal ends with `out_of_scope` (+`analysis`) and a failure with `error` (+`analysis`). Only final events carry `analysis`, and the apps parse these field names.
   - **History:** the last 6 messages are loaded *before* the new question is saved.
   - **Disconnects:** if the client leaves mid-stream, `waitUntil` lets the agent finish and save the answer.

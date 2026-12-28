@@ -48,6 +48,7 @@ export async function setPremium(email = "user@example.com", expiresAt: string |
 export function fakeAI() {
   const fake = {
     shopping: true,
+    restricted: false,
     failSearch: false,
     products: [
       { title: "Phone A", price: 100, source: "Shop", link: "https://a.example", thumbnail: null },
@@ -55,9 +56,9 @@ export function fakeAI() {
     ] as Product[],
     calls: [] as [string, string, unknown][],
   };
-  vi.spyOn(defaultDeps, "isShoppingRelated").mockImplementation(async (_e, q, h = []) => {
+  vi.spyOn(defaultDeps, "classifyMessage").mockImplementation(async (_e, q, h = []) => {
     fake.calls.push(["router", q, [...h]]);
-    return fake.shopping;
+    return fake.restricted ? "restricted" : fake.shopping ? "shopping" : "other";
   });
   vi.spyOn(defaultDeps, "extractSearchQuery").mockImplementation(async (_e, q, h = []) => {
     fake.calls.push(["query", q, [...h]]);

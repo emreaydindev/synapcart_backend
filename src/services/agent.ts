@@ -1,5 +1,5 @@
 /**
- * Shopping agent: router -> (searcher -> analyst) | refusal.
+ * Shopping agent: router -> (searcher -> analyst) | refusal (off-topic or restricted products).
  *
  * A small explicit state machine (it replaced the LangGraph graph). `streamAgent`
  * yields the client-facing SSE events the apps consume ({status, analysis?, products?});
@@ -42,6 +42,11 @@ export const REFUSAL_MESSAGES: Record<string, string> = {
   ja: "申し訳ありません{name}、私はショッピングアシスタントです。商品の検索や価格の比較をお手伝いできます。",
 };
 
+export const RESTRICTED_MESSAGES: Record<string, string> = {
+  tr: "Üzgünüm{name}, alkol, tütün, silah ve cinsel ürünlerde yardımcı olamıyorum. Başka bir ürün arayabilirim.",
+  en: "Sorry{name}, I can't help with alcohol, tobacco, weapons or sexual products. I can look for something else.",
+};
+
 export const NO_RESULTS_MESSAGES: Record<string, string> = {
   tr: "Bu arama için uygun ürün bulamadım. İsteğini biraz farklı ifade etmeyi dener misin?",
   en: "I couldn't find matching products for this search. Could you try phrasing it differently?",
@@ -58,14 +63,14 @@ export function localized(messages: Record<string, string>, language: string | n
 
 /** Dependencies, injectable for tests. */
 export interface AgentDeps {
-  isShoppingRelated: typeof gemini.isShoppingRelated;
+  classifyMessage: typeof gemini.classifyMessage;
   extractSearchQuery: typeof gemini.extractSearchQuery;
   analyzeProducts: typeof gemini.analyzeProducts;
   searchProducts: typeof searchProducts;
 }
 
 export const defaultDeps: AgentDeps = {
-  isShoppingRelated: gemini.isShoppingRelated,
+  classifyMessage: gemini.classifyMessage,
   extractSearchQuery: gemini.extractSearchQuery,
   analyzeProducts: gemini.analyzeProducts,
   searchProducts,
@@ -79,9 +84,9 @@ export async function* streamAgent(env: Env, input: AgentInput, deps: AgentDeps 
   yield { status: "routing" };
 
   // router
-  const related = await deps.isShoppingRelated(env, input.question, input.history);
-  if (!related) {
-    const template = localized(REFUSAL_MESSAGES, input.language);
+  const kind = await deps.classifyMessage(env, input.question, input.history);
+  if (kind !== "shopping") {
+    const template = localized(kind === "restricted" ? RESTRICTED_MESSAGES : REFUSAL_MESSAGES, input.language);
     yield { status: "out_of_scope", analysis: template.replace("{name}", input.userName ? ` ${input.userName}` : "") };
     return;
   }
